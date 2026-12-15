@@ -1,0 +1,76 @@
+# Materials for the interface screen.
+# Add or remove entries freely; every electrolyte is paired with every electrode.
+#
+# formula : composition passed to pymatgen (reduced formula is fine)
+# note    : free text copied into products.csv (use it to flag proxies)
+#
+# Electrodes may also give `voltage_pair: [lithiated, delithiated]`.
+# This is used only by the optional open-Li (--open-li) analysis, which needs
+# the electrode's average voltage to set the Li chemical potential.
+
+electrolytes:
+  LLZO:
+    formula: Li7La3Zr2O12
+    note: ""
+  LATP:
+    formula: LiTi2(PO4)3
+    note: "Proxy: LiTi2(PO4)3 for Li1.3Al0.3Ti1.7(PO4)3 (no Al)"
+  LLTO:
+    formula: Li0.5La0.5TiO3
+    note: "Proxy: Li0.5La0.5TiO3 for Li0.33La0.56TiO3"
+  LiPON:
+    formula: Li3PO4
+    note: "Proxy: Li3PO4 for LiPON (no N)"
+  LPSCl:
+    formula: Li6PS5Cl
+    note: ""
+  Li3InCl6:
+    formula: Li3InCl6
+    note: ""
+
+electrodes:
+  LMO:
+    formula: LiMn2O4
+    note: ""
+    voltage_pair: [LiMn2O4, MnO2]
+  LTO:
+    formula: Li4Ti5O12
+    note: ""
+    voltage_pair: [Li7Ti5O12, Li4Ti5O12]
+  LCO:
+    formula: LiCoO2
+    note: ""
+    voltage_pair: [LiCoO2, CoO2]
+  NMC (LiNiO2):
+    formula: LiNiO2
+    note: "Proxy: LiNiO2 for Ni-rich NMC"
+    voltage_pair: [LiNiO2, NiO2]
+  LFP:
+    formula: LiFePO4
+    note: ""
+    voltage_pair: [LiFePO4, FePO4]
+  Graphite:
+    formula: C
+    note: ""
+    voltage_pair: [LiC6, C]
+
+# Validation against Richards et al., Chem. Mater. 28, 266 (2016), Figure 4.
+# Their numbers are grand-potential reaction energies, open to Li at the
+# cathode's computed average voltage, normalized per NON-Li atom (eV/atom).
+# They were read by eye off the bar chart (~±0.02 eV/atom). `ref_total` is the
+# full bar (ΔΦ, with mixing); `ref_no_mixing` is the solid part (ΔΦ_no mixing).
+# Richards used LiMnO2 (not LiMn2O4) as the Mn cathode.
+validation:
+  - {electrolyte: Li7La3Zr2O12, cathode: LiCoO2,  voltage_pair: [LiCoO2, CoO2],   ref_total: -0.23, ref_no_mixing: -0.23}
+  - {electrolyte: Li7La3Zr2O12, cathode: LiFePO4, voltage_pair: [LiFePO4, FePO4], ref_total: -0.21, ref_no_mixing: -0.02}
+  - {electrolyte: Li7La3Zr2O12, cathode: LiMnO2,  voltage_pair: [LiMnO2, MnO2],   ref_total: -0.13, ref_no_mixing: -0.01}
+  - {electrolyte: Li7La3Zr2O12, cathode: LiNiO2,  voltage_pair: [LiNiO2, NiO2],   ref_total: -0.05, ref_no_mixing: -0.03}
+  - {electrolyte: Li3PS4,       cathode: LiCoO2,  voltage_pair: [LiCoO2, CoO2],   ref_total: -0.97, ref_no_mixing: -0.69}
+  - {electrolyte: Li3PS4,       cathode: LiFePO4, voltage_pair: [LiFePO4, FePO4], ref_total: -0.37, ref_no_mixing: -0.37}
+  - {electrolyte: Li3PS4,       cathode: LiMnO2,  voltage_pair: [LiMnO2, MnO2],   ref_total: -0.62, ref_no_mixing: -0.35}
+  - {electrolyte: Li3PS4,       cathode: LiNiO2,  voltage_pair: [LiNiO2, NiO2],   ref_total: -0.82, ref_no_mixing: -0.34}
+  - {electrolyte: Li3PO4,       cathode: LiCoO2,  voltage_pair: [LiCoO2, CoO2],   ref_total: 0.00,  ref_no_mixing: 0.00}
+  - {electrolyte: Li3PO4,       cathode: LiFePO4, voltage_pair: [LiFePO4, FePO4], ref_total: 0.00,  ref_no_mixing: 0.00}
+
+# |mine - Richards| above this (eV/atom) is flagged in validation.csv
+validation_flag_threshold: 0.05
