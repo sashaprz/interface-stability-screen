@@ -20,9 +20,11 @@ The MP API key is read from the MP_API_KEY environment variable.
 """
 
 import argparse
+import gzip
 import logging
 import math
 import os
+import pickle
 import re
 import sys
 import time
@@ -36,7 +38,6 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 import yaml
-from monty.serialization import dumpfn, loadfn
 from pymatgen.analysis.interface_reactions import (
     GrandPotentialInterfacialReactivity,
     InterfacialReactivity,
@@ -66,9 +67,10 @@ def get_entries(chemsys: list[str]):
     that is the data the MP2020 scheme is fitted for.
     """
     key = "-".join(sorted(chemsys))
-    cache_file = CACHE_DIR / f"entries_{key}.json.gz"
+    cache_file = CACHE_DIR / f"entries_{key}.pkl.gz"
     if cache_file.exists():
-        return loadfn(cache_file)
+        with gzip.open(cache_file, "rb") as fh:
+            return pickle.load(fh)
 
     from mp_api.client import MPRester  # imported lazily: not needed on a cached rerun
 
@@ -85,7 +87,9 @@ def get_entries(chemsys: list[str]):
         )
     log.info("    %d entries in %.0f s", len(entries), time.time() - t0)
     CACHE_DIR.mkdir(exist_ok=True)
-    dumpfn(entries, cache_file)
+    # pickle, not JSON: some MP entry fields have Element keys that JSON cannot encode
+    with gzip.open(cache_file, "wb") as fh:
+        pickle.dump(entries, fh)
     return entries
 
 
@@ -171,19 +175,25 @@ def plot_curve(ir, title: str, path: Path, ylabel: str):
     kinks = list(ir.get_kinks())
     xs = [k[1] for k in kinks]
     es = [k[2] * 1000 for k in kinks]  # meV/atom
-    fig, ax = plt.subplots(figsize=(7, 4.2))
+    i_min = int(np.argmin(es))
+    fig, (ax, ax_txt) = plt.subplots(1, 2, figsize=(10, 4.2), gridspec_kw={"width_ratios": [1.6, 1]})
     ax.axhline(0, color="0.6", lw=0.8)
     ax.plot(xs, es, "-o", color="#2a5d9f", ms=5)
-    i_min = int(np.argmin(es))
     ax.plot(xs[i_min], es[i_min], "o", color="#c0392b", ms=9, zorder=5)
-    for k in kinks[1:-1]:
-        label = " + ".join(sorted(p.reduced_formula for p in k[3].products))
-        ax.annotate(label, (k[1], k[2] * 1000), textcoords="offset points",
-                    xytext=(0, -12), ha="center", va="top", fontsize=6.5, rotation=30)
-    ax.set_xlim(0, 1)
+    # Number each kink on the curve; list its equilibrium phases in the side panel.
+    lines = []
+    for n, k in enumerate(kinks[1:-1], 1):
+        ax.annotate(str(n), (k[1], k[2] * 1000), textcoords="offset points", xytext=(0, -13),
+                    ha="center", fontsize=8, color="#c0392b" if n == i_min else "0.2")
+        phases = " + ".join(sorted(p.reduced_formula for p in k[3].products))
+        lines.append(f"{n}{'*' if n == i_min else ' '} x={k[1]:.2f}  {k[2]*1000:6.0f}  {phases}")
+    ax.set_xlim(-0.02, 1.02)
     ax.set_xlabel("x  (atomic fraction of electrolyte in the mixture)")
     ax.set_ylabel(ylabel)
     ax.set_title(title, fontsize=10)
+    ax_txt.axis("off")
+    ax_txt.text(0, 1, "Equilibrium phases at each kink\n(* = most negative)\n\n" + ("\n".join(lines) or "no kinks: stable"),
+                va="top", ha="left", family="monospace", fontsize=7, transform=ax_txt.transAxes, wrap=True)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)

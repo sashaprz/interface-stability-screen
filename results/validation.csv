@@ -1,0 +1,11 @@
+electrolyte,cathode,cathode_voltage_V (mine),richards_dPhi_eV_atom,mine_dPhi_eV_atom,diff_eV_atom,richards_no_mixing_eV_atom,mine_no_mixing_eV_atom,mine_products,mine_closed_system_eV_atom,flag
+Li7La3Zr2O12,LiCoO2,3.77,-0.23,-0.232,-0.002,-0.23,-0.232,La2O3 + La2Zr2O7 + LiO8,0.0,OK
+Li7La3Zr2O12,LiFePO4,3.35,-0.21,-0.212,-0.002,-0.02,-0.074,Fe2O3 + La2Zr2O7 + LaPO4 + Li3PO4,-0.091,OK
+Li7La3Zr2O12,LiMnO2,3.22,-0.13,-0.223,-0.093,-0.01,-0.07,La5Mn5O16 + Li2MnO3 + ZrO2,-0.043,DISAGREES (>50 meV/atom)
+Li7La3Zr2O12,LiNiO2,3.55,-0.05,-0.149,-0.099,-0.03,-0.149,La2O3 + La2Zr2O7 + LiO8,0.0,DISAGREES (>50 meV/atom)
+Li3PS4,LiCoO2,3.77,-0.97,-1.05,-0.081,-0.69,-0.828,CoP4O11 + CoS2 + SO2,-0.416,DISAGREES (>50 meV/atom)
+Li3PS4,LiFePO4,3.35,-0.37,-0.582,-0.212,-0.37,-0.582,P2S7 + S,-0.133,DISAGREES (>50 meV/atom)
+Li3PS4,LiMnO2,3.22,-0.62,-0.683,-0.063,-0.35,-0.502,Li2SO4 + Mn2P2O7 + MnS2,-0.256,DISAGREES (>50 meV/atom)
+Li3PS4,LiNiO2,3.55,-0.82,-1.102,-0.282,-0.34,-0.698,Li2S2O7 + Ni(PO3)2 + NiS2,-0.528,DISAGREES (>50 meV/atom)
+Li3PO4,LiCoO2,3.77,0.0,-0.058,-0.058,0.0,-0.058,Li(CoO2)2,0.0,DISAGREES (>50 meV/atom)
+Li3PO4,LiFePO4,3.35,0.0,-0.006,-0.006,0.0,-0.0,Li3Fe2(PO4)3,0.0,OK

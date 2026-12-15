@@ -1,161 +1,116 @@
 # interface-stability-screen
 
-This project predicts which solid electrolyte / electrode pairs react chemically on contact. It uses
-thermodynamic data from the [Materials Project](https://materialsproject.org) (MP).
+Which solid electrolyte / electrode pairs react when they are **co-fabricated** (printed or
+laser-sintered together before cycling), and what do they form?
 
-The use case is co-fabrication, where an electrolyte layer is printed or laser-sintered directly onto
-an electrode before the cell is ever cycled. The screen answers three questions:
+The screen uses 0 K DFT thermodynamics from the [Materials Project](https://materialsproject.org).
 
-- Which interfaces are thermodynamically stable?
-- Which ones have a driving force to react?
-- What phases would they form?
+![heatmap](results/heatmap.png)
 
-## How to run
+## Results at a glance
+
+Each value is the minimum reaction energy in meV/atom for the pristine, lithiated materials in a
+closed system. 0 means no driving force to react.
+
+| | LMO | LTO | LCO | LiNiO2 (NMC) | LFP | Graphite |
+|---|---|---|---|---|---|---|
+| **LLZO** | −113 | −75 | **0** | **0** | −91 | **0** |
+| **LATP\*** | −8 | −54 | −37 | −97 | **0** | **0** |
+| **LLTO\*** | −57 | **0** | **0** | −12 | −26 | **0** |
+| **LiPON\*** (Li3PO4) | **0** | **0** | **0** | **0** | **0** | **0** |
+| **LPSCl** | −264 | −64 | −323 | **−425** | −143 | **0** |
+| **Li3InCl6** | −4 | −32 | −16 | −86 | **0** | **0** |
+
+\* proxy composition (see `config.yaml`)
+
+- **Li3PO4 (LiPON proxy) is inert against every electrode.**
+- **LLZO is stable against LCO, LiNiO2 and graphite.** It reacts with LMO, LFP and LTO, forming
+  La2Zr2O7 or Li6Zr2O7 plus transition-metal oxides.
+- **The sulfide LPSCl is by far the most reactive.** Against layered oxides it forms transition-metal
+  sulfides, Li2SO4, Li3PO4 and LiCl. It needs a protective coating on any oxide cathode.
+- **Ni-rich cathodes (LiNiO2) are the most aggressive oxide electrode.** LFP and graphite are the most
+  benign.
+- **Values within about ±25 meV/atom of 0 are marginal.** That is within DFT and correction error.
+- **Reading the products.** `results/products.csv` lists the products and the balanced reaction for
+  each pair. `results/reaction_curves/` has the full energy-vs-mixing-ratio curves.
+
+## Run it
 
 ```bash
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-export MP_API_KEY=your_key_here                        # Windows: $env:MP_API_KEY="your_key_here"
-python screen.py                 # core screen + validation
-python screen.py --open-li       # also the open-Li (cycling) extension
+export MP_API_KEY=...            # Windows: $env:MP_API_KEY="..."
+python screen.py                 # screen + validation
+python screen.py --open-li       # + cycling (open-Li) extension
 ```
 
-- **API key:** get one at <https://next-gen.materialsproject.org/api>. The key is read only from the
-  `MP_API_KEY` environment variable.
-- **Caching:** every MP query is cached in `cache/` as gzipped JSON, one file per chemical system.
-  Reruns do not refetch. Delete `cache/` to pull fresh MP data.
-- **Progress:** progress is printed per pair. A failed pair is logged and skipped, and the run continues.
-- **Materials:** to add or remove materials, edit `config.yaml`.
-
-## Outputs (`results/`)
-
-| File | Contents |
-|---|---|
-| `heatmap.png` | Electrolytes (rows) × electrodes (columns). Colour and number are the minimum reaction energy in meV/atom. White / 0 means stable. |
-| `products.csv` | One row per pair: minimum reaction energy, mixing ratio, predicted products, full balanced reaction, each input's energy above hull and MP id, and notes (proxies, metastable inputs). |
-| `reaction_curves/` | One plot per pair of reaction energy against mixing ratio. The products are labelled at each kink, and the minimum is marked in red. |
-| `validation.csv` | This code's results next to Richards et al. 2016 (see [Validation](#validation)). |
+- **Materials:** edit `config.yaml` to add or remove materials.
+- **Caching:** MP queries are cached in `cache/`. A cached rerun takes about 1 minute.
+- **Errors:** a failed pair is logged and skipped.
 
 ## Method
 
-For each electrolyte × electrode pair:
+For each pair, `screen.py` does the following:
 
-1. **Get the MP entries.** Fetch every MP entry in the combined chemical system with
-   `MPRester.get_entries_in_chemsys`, restricted to GGA/GGA+U. MP's default
-   **MaterialsProject2020Compatibility** corrections are applied.
-2. **Build the phase diagram.** Build a `PhaseDiagram`, which is the 0 K convex hull.
-3. **Compute the reaction energy.** Run `InterfacialReactivity(electrolyte, electrode, pd, norm=True, use_hull_energy=True)`.
-   - For every mixing ratio *x* it computes
-     `ΔE(x) = E_hull[x·c_ely + (1−x)·c_ele] − x·E_hull[c_ely] − (1−x)·E_hull[c_ele]`.
-     That is the energy released if the mixture goes to its equilibrium phases.
-   - *x* is the **atomic fraction of the electrolyte** (`norm=True`).
-4. **Record the minimum.** The minimum of ΔE(x) over the kinks from `get_kinks()` is the maximum driving
-   force. Its *x* and the equilibrium phases at that point are the predicted reaction products.
-5. **Record each input's energy above hull separately.** With `use_hull_energy=True`, each endpoint is
-   represented by the hull energy at its composition. A metastable input's own decomposition energy is
-   therefore *not* part of the reaction energy, and the notes column flags any input more than
-   25 meV/atom above hull.
+1. Gets all MP entries in the combined chemical system (GGA/GGA+U, with MP2020 corrections) and
+   builds a `PhaseDiagram`.
+2. Runs `InterfacialReactivity(electrolyte, electrode, pd, norm=True, use_hull_energy=True)`. This
+   computes the energy of every mixture *x*·electrolyte + (1−*x*)·electrode relative to the
+   unmixed pair.
+3. Records the most negative energy, its *x* (the atomic fraction of electrolyte) and the
+   equilibrium phases there.
+4. Records each input's energy above hull separately. For example, MP places Li6PS5Cl
+   82 meV/atom above hull, and that metastability is *not* included in the reaction energy.
 
-This is a **closed system**: no Li reservoir is involved. That matches fabrication, where the stack is
-sintered in its pristine, discharged state before any cycling.
+## Validation against Richards et al. 2016
 
-### Materials (`config.yaml`)
+Richards et al., *Chem. Mater.* **28**, 266 (2016), Fig. 4, report a different quantity from the
+core screen: an **open-to-Li** reaction energy (ΔΦ) at the cathode's average voltage, per non-Li
+atom. `screen.py` reproduces that quantity with `GrandPotentialInterfacialReactivity`. The reference
+values were read off their bar chart, to about ±0.02 eV/atom.
 
-All electrodes are in the pristine, lithiated (discharged) state.
+| Pair | Richards ΔΦ | This code ΔΦ | Diff | |
+|---|---|---|---|---|
+| LLZO \| LiCoO2 | −0.23 | −0.232 | −0.002 | ✅ |
+| LLZO \| LiFePO4 | −0.21 | −0.212 | −0.002 | ✅ |
+| LLZO \| LiMnO2 | −0.13 | −0.223 | −0.093 | ⚠️ |
+| LLZO \| LiNiO2 | −0.05 | −0.149 | −0.099 | ⚠️ |
+| Li3PS4 \| LiCoO2 | −0.97 | −1.050 | −0.081 | ⚠️ |
+| Li3PS4 \| LiFePO4 | −0.37 | −0.582 | −0.212 | ⚠️ |
+| Li3PS4 \| LiMnO2 | −0.62 | −0.683 | −0.063 | ⚠️ |
+| Li3PS4 \| LiNiO2 | −0.82 | −1.102 | −0.282 | ⚠️ |
+| Li3PO4 \| LiCoO2 | 0.00 | −0.058 | −0.058 | ⚠️ |
+| Li3PO4 \| LiFePO4 | 0.00 | −0.006 | −0.006 | ✅ |
 
-| Role | Name | Formula used | Note |
-|---|---|---|---|
-| Electrolyte | LLZO | Li7La3Zr2O12 | |
-| Electrolyte | LATP | LiTi2(PO4)3 | **Proxy**: Al-free |
-| Electrolyte | LLTO | Li0.5La0.5TiO3 | **Proxy** for Li0.33La0.56TiO3 |
-| Electrolyte | LiPON | Li3PO4 | **Proxy**: N-free |
-| Electrolyte | LPSCl | Li6PS5Cl | |
-| Electrolyte | Li3InCl6 | Li3InCl6 | |
-| Electrode | LMO | LiMn2O4 | |
-| Electrode | LTO | Li4Ti5O12 | |
-| Electrode | LCO | LiCoO2 | |
-| Electrode | NMC (LiNiO2) | LiNiO2 | **Proxy** for Ni-rich NMC |
-| Electrode | LFP | LiFePO4 | |
-| Electrode | Graphite | C | |
+The units are eV per non-Li atom.
 
-If MP has no entry with exactly a proxy's composition, the screen uses the hull phase mixture at that
-composition, and `products.csv` notes this.
+**3 of 10 pairs agree within 50 meV/atom.** The other seven are all *more negative* here than in
+Richards, and the endpoint energies point to two causes:
 
-## Validation
+- **Cathode self-decomposition.** With current MP data, LiCoO2, LiNiO2 and LiMnO2 partially
+  delithiate on their own at their own average voltage, for example to Li0.5CoO2. This adds −13 to
+  −70 meV/atom to every pair with that cathode. It accounts for all of the Li3PO4 | LiCoO2 gap.
+- **Electrolyte oxidation.** The electrolyte oxidizes more strongly at the cathode voltage with
+  today's data. For example, Li3PS4 alone at 3.35 V gives −0.58 eV/atom, against Richards' −0.37.
+  Richards anchored formation energies to experimental thermochemistry. MP has since been recomputed
+  and uses MP2020 corrections.
 
-This screen is checked against Richards, Miara, Wang, Kim & Ceder, *"Interface Stability in Solid-State
-Batteries"*, Chem. Mater. **28**, 266 (2016), Figure 4.
+The trends and ranking match (sulfides ≫ LLZO > Li3PO4; LiNiO2 and LiCoO2 are the worst cathodes),
+but the absolute open-Li numbers should be treated as approximate. The core closed-system screen does
+not suffer from the cathode-self-decomposition issue.
 
-**These are not the same quantity as the core screen.** Richards et al. report
-**ΔΦ**, a grand-potential reaction energy (their eq 4):
+## Limitations
 
-- The interface is **open to Li**, at the Li chemical potential set by the cathode's computed average
-  voltage. In other words, the cathode is in contact during operation.
-- Energies are normalised per **non-Li** atom.
-
-To validate the method, `screen.py` computes the same quantity:
-
-- The cathode voltage comes from MP hull energies (for example LiCoO2/CoO2).
-- `μLi = μLi(metal) − eV`.
-- `GrandPotentialInterfacialReactivity` is run with `include_no_mixing_energy=True`.
-
-`validation.csv` reports their ΔΦ, this code's ΔΦ, the difference, and a flag for any difference above
-50 meV/atom. For contrast, it also lists the closed-system (fabrication) value for the same pair.
-
-The pairs cover LLZO and Li3PS4 (the paper's "LPS") against LiCoO2, LiFePO4, LiMnO2 and LiNiO2, and
-Li3PO4 against LiCoO2 and LiFePO4. Richards used LiMnO2 rather than LiMn2O4.
-
-Notes on the comparison:
-
-- **Reading error.** The reference numbers were **read by eye off a bar chart**, so they carry about
-  ±0.02 eV/atom of reading error on top of any physics differences.
-- **Expected sources of difference:**
-  - MP data has changed a lot since 2015: new structures, r2SCAN-era reruns, and the MP2020 correction
-    scheme replacing the older MP correction scheme.
-  - Richards et al. anchored electrolyte formation energies to experimental thermochemistry
-    (NIST-JANAF/Kubaschewski) where possible. This code uses MP DFT energies with MP2020 corrections only.
-  - The computed cathode voltages differ slightly.
-- **Disagreements are reported, not hidden.** Large disagreements are printed at the end of the run and
-  flagged in the CSV. Check the flag column before quoting numbers from this screen.
-
-## Assumptions and limitations
-
-- **This is thermodynamics only, at 0 K, from DFT.** A negative reaction energy means the interface
-  *can* react. It says nothing about *how fast*. Real laser sintering at 700 °C or more is also
-  governed by:
-  - kinetics (diffusion, nucleation barriers, short dwell times);
-  - Li volatility (Li2O loss);
-  - atmosphere (O2 partial pressure);
-  - local melting.
-
-  A small driving force may never be realised in a fast process, and a "stable" pair can still fail
-  through Li loss or interdiffusion.
-- **No entropy or temperature effects.** These are 0 K formation energies with no vibrational or
-  configurational entropy and no gas-phase chemical potentials. At sintering temperatures, phase
-  stability and O2 release can differ from what is shown here.
-- **Proxy compositions.** Doped or non-stoichiometric materials (LATP, LLTO, LiPON, Ni-rich NMC) are
-  represented by simple stoichiometric proxies. Dopants such as Al, Ta or Ga, and N in LiPON, can shift
-  reaction energies and products. Cubic, Ta- or Al-doped LLZO is not the same as MP's ordered LLZO.
-- **The results reflect MP data and its corrections.** If an input is metastable in MP (see the
-  energy-above-hull columns), the endpoint used is the hull energy at that composition. Reaction
-  energies within roughly ±25 meV/atom of zero are within DFT and correction uncertainty, so treat them
-  as "marginal", not as clearly stable or clearly reactive.
-- **Pristine (discharged) state only.** The core screen is a closed system with no Li exchange, which
-  is right for fabrication.
-
-  Stability **during cycling** is a separate question. The electrode then sets the Li chemical
-  potential (open-Li, the electrochemical-window problem), and charged cathodes are far more oxidising.
-  `--open-li` adds an optional first pass at this: for each electrode with a `voltage_pair` in
-  `config.yaml`, it adds open-Li columns to `products.csv`, computed at that electrode's average voltage.
-  This is a stretch-goal extension and has not been validated beyond the Richards comparison above.
-- **Structure-free.** The screen ignores interfacial strain, specific orientations and amorphous
-  phases. It treats graphite as pure C.
-
-## Project layout
-
-```
-config.yaml   materials + validation reference values (edit this)
-screen.py     the whole pipeline
-cache/        MP query cache (git-ignored)
-results/      outputs
-```
+- **Thermodynamics, not kinetics.** A negative energy means a pair *can* react, not *how fast*. Laser
+  sintering at 700 °C or more is also governed by diffusion, short dwell times, Li volatility (Li2O
+  loss) and atmosphere.
+- **0 K, no entropy or temperature effects.** Phase stability and O2 release at sintering temperature
+  can differ.
+- **Proxy compositions.** These are used for doped or non-stoichiometric materials: LATP without Al,
+  LLTO as Li0.5La0.5TiO3 (not in MP, so hull phases are used), LiPON as Li3PO4 without N, and NMC as
+  LiNiO2. MP's ordered LLZO is not the Ta- or Al-doped cubic LLZO used in practice.
+- **Pristine (discharged) state only.** `--open-li` adds a first-pass cycling analysis at each
+  electrode's average voltage. It is a stretch goal and has the caveats described under Validation.
+  Graphite at 0.03 V reduces every electrolyte, as expected.
+- **Structure-free.** The screen ignores strain, orientation, amorphous phases and the limited
+  accuracy of DFT for some entries. For example, the unphysical "LiO8" appears in some open-Li
+  products.
